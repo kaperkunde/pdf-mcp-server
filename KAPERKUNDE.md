@@ -20,7 +20,18 @@ except the dependency lock; what this fork adds is listed below.
 Image tags in this fork are `kk-v<upstream version>-<n>` (for example
 `kk-v2.0.0-1`): pushing one runs `.github/workflows/image.yml`, which tests,
 builds `linux/amd64` and `linux/arm64`, and pushes to GHCR with provenance and
-an SBOM. Refer to the image by the digest that workflow prints.
+an SBOM. It then attests the image's digest with GitHub's signed build
+provenance, and only after that moves `latest` to it. Refer to the image by the
+digest that workflow prints, or follow `latest` and check who built it:
+
+```sh
+gh attestation verify oci://ghcr.io/kaperkunde/pdf-mcp-server:latest \
+  --repo kaperkunde/pdf-mcp-server \
+  --signer-workflow kaperkunde/pdf-mcp-server/.github/workflows/image.yml
+```
+
+Images up to `kk-v2.0.0-4` were published before this and have no signed
+provenance.
 
 ## What this fork adds
 

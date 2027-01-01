@@ -4,6 +4,13 @@ name: Image
 # ghcr.io/kaperkunde/pdf-mcp-server on a fork tag (kk-v<upstream>-<n>,
 # e.g. kk-v2.0.0-1), or by hand. Upstream's own v*.*.* tags are not used
 # here, so release.yml and this workflow never fire on the same tag.
+#
+# Every pushed digest gets GitHub's signed build provenance, kept beside the
+# image in the registry. `latest` moves only after that, and only for a kk-v*
+# tag, so it never names an image without it. To check one:
+#
+#   gh attestation verify oci://ghcr.io/kaperkunde/pdf-mcp-server:latest --repo kaperkunde/pdf-mcp-server
+#
 # Every action is pinned by commit.
 
 on:
@@ -50,6 +57,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # The OIDC token the provenance is signed with, and where it is stored.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +81,9 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
+          # `latest` moves in a step of its own, once the image is attested.
+          flavor: |
+            latest=false
           tags: |
             type=match,pattern=kk-v(.*),group=1
             type=sha,format=long
@@ -87,6 +100,22 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           provenance: mode=max
           sbom: true
+
+      - name: Attest the image's provenance
+        if: github.event_name == 'push' || inputs.push
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      # One source and no changes: `latest` gets the very digest attested above.
+      - name: Move latest to the attested image
+        if: (github.event_name == 'push' || inputs.push) && startsWith(github.ref, 'refs/tags/kk-v')
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
 
       - name: Digest
         run: |
